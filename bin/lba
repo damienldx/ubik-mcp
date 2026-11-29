@@ -1911,6 +1911,8 @@ TOOLS = [
                 "code_article": {"type": "string"},
                 "nouvelle_quantite": {"type": "number", "description": "quantité livrée corrigée"},
                 "quantite": {"type": "number", "description": "optionnel — désambiguïse si plusieurs lignes même article/BL (quantité livrée ACTUELLE de la ligne visée)"},
+                "id_reception": {"type": "integer", "description": "optionnel — une réception précise quand plusieurs partagent le même numéro de BL (voir lba_achats_reception_doublons)"},
+                "id_ligne": {"type": "integer", "description": "optionnel — une ligne précise (même article et même quantité répétés sur le BL)"},
             }},
     },
     {
@@ -1929,6 +1931,8 @@ TOOLS = [
                 "code_article": {"type": "string"},
                 "nouvelle_quantite": {"type": "number", "description": "quantité livrée corrigée"},
                 "quantite": {"type": "number", "description": "optionnel — désambiguïse si plusieurs lignes même article/BL (quantité livrée ACTUELLE de la ligne visée)"},
+                "id_reception": {"type": "integer", "description": "optionnel — une réception précise quand plusieurs partagent le même numéro de BL (voir lba_achats_reception_doublons)"},
+                "id_ligne": {"type": "integer", "description": "optionnel — une ligne précise (même article et même quantité répétés sur le BL)"},
                 "confirm": {"type": "boolean"},
                 "agent_id": {"type": "string", "description": "défaut UBIK_AGENT_ID/RELAY_AGENT_ID"},
             }},
@@ -6976,12 +6980,14 @@ def _exec(tool: str, args: dict, agent_id: str | None = None):
     if tool == "lba_achats_reception_ligne_modifier_simuler":
         return _post("/api/bacchus/achats/reception/ligne-modifier/simuler", {
             "numero_piece": _req(args, "numero_piece"), "code_article": _req(args, "code_article"),
-            "nouvelle_quantite": _req(args, "nouvelle_quantite"), "quantite": args.get("quantite")})
+            "nouvelle_quantite": _req(args, "nouvelle_quantite"), "quantite": args.get("quantite"),
+            "id_reception": args.get("id_reception"), "id_ligne": args.get("id_ligne")})
     if tool == "lba_achats_reception_ligne_modifier_creer":
         agent_id = _resolve_agent_id(args.get("agent_id"))
         return _post("/api/bacchus/achats/reception/ligne-modifier/creer", {
             "numero_piece": _req(args, "numero_piece"), "code_article": _req(args, "code_article"),
             "nouvelle_quantite": _req(args, "nouvelle_quantite"), "quantite": args.get("quantite"),
+            "id_reception": args.get("id_reception"), "id_ligne": args.get("id_ligne"),
             "confirm": bool(_req(args, "confirm")), "agent_id": agent_id})
     if tool == "lba_paniers_abandonnes_simuler":
         return _post("/api/bacchus/achats/paniers-abandonnes/simuler", {
