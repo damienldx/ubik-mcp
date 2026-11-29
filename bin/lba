@@ -1864,6 +1864,21 @@ TOOLS = [
         }},
     },
     {
+        "name": "lba_achats_reception_lignes_completer_simuler",
+        "description": ("Lecture pure — champs vides (remises R1-R3, tares, Qté C, position) que PrismaSoft remplit toujours et qu'une ligne de réception saisie par API laisse NULL : "
+                         "cause de l'erreur native « Merci de renseigner tous les champs » quand on modifie Qté L ou P.U. net. Donner id_reception ou ids_ligne. N'écrit rien. "
+                         "POST /api/bacchus/achats/reception/lignes-completer/simuler."),
+        "inputSchema": {"type": "object", "properties": {"id_reception": {"type": "integer"}, "ids_ligne": {"type": "array", "items": {"type": "integer"}}}},
+    },
+    {
+        "name": "lba_achats_reception_lignes_completer",
+        "description": ("ÉCRITURE — renseigne les champs vides listés par lba_achats_reception_lignes_completer_simuler (jamais d'écrasement d'une valeur existante). confirm=true REQUIS "
+                         "après simulation présentée et accord de l'utilisateur. Réservé direction/backoffice/achats-logistique. POST /api/bacchus/achats/reception/lignes-completer."),
+        "inputSchema": {"type": "object", "required": ["confirm"], "properties": {
+            "id_reception": {"type": "integer"}, "ids_ligne": {"type": "array", "items": {"type": "integer"}}, "confirm": {"type": "boolean"},
+            "agent_id": {"type": "string", "description": "défaut UBIK_AGENT_ID/RELAY_AGENT_ID"}}},
+    },
+    {
         "name": "lba_achats_reception_doublons",
         "description": ("Lecture pure — toutes les réceptions fournisseur portant ce numéro de BL, leurs lignes (facturées ou non) et les mouvements de stock de chaque ligne : repère un doublon d'import et dit laquelle neutraliser "
                          "(jamais une réception dont des lignes sont facturées). GET /api/bacchus/achats/reception/doublons."),
@@ -6969,6 +6984,12 @@ def _exec(tool: str, args: dict, agent_id: str | None = None):
         return _post("/api/bacchus/achats/reception/ligne-suppression/simuler", {
             "numero_piece": _req(args, "numero_piece"), "code_article": _req(args, "code_article"),
             "quantite": args.get("quantite"), "id_reception": args.get("id_reception")})
+    if tool == "lba_achats_reception_lignes_completer_simuler":
+        return _post("/api/bacchus/achats/reception/lignes-completer/simuler", {"id_reception": args.get("id_reception"), "ids_ligne": args.get("ids_ligne")})
+    if tool == "lba_achats_reception_lignes_completer":
+        agent_id = _resolve_agent_id(args.get("agent_id"))
+        return _post("/api/bacchus/achats/reception/lignes-completer", {
+            "id_reception": args.get("id_reception"), "ids_ligne": args.get("ids_ligne"), "confirm": bool(_req(args, "confirm")), "agent_id": agent_id})
     if tool == "lba_achats_reception_doublons":
         return _get("/api/bacchus/achats/reception/doublons", {"numero_piece": _req(args, "numero_piece")})
     if tool == "lba_achats_reception_ligne_suppression_creer":
