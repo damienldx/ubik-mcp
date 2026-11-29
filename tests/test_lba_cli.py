@@ -650,8 +650,8 @@ class TestCliSurface(unittest.TestCase):
         # DRIFT PRÉ-EXISTANT (2026-11-06) : la surface réelle sur HEAD était déjà 325 (assertion figée à 310) ; 325 + lba_connaissances_metier_index/
         # lire/chercher (référentiel des connaissances métier, deux espaces interne/client, lecture seule) = 328.
         # DRIFT PRÉ-EXISTANT (2026-11-17) : HEAD comptait déjà 337 (assertion figée à 328) ; 337 + lba_tarifs_grille_initialiser_(simuler|appliquer) = 339.
-        # 347 (baseline réelle mesurée 2026-11-26) + 7 tools factures dématérialisées fournisseur (lba_achats_demat_*, demande Ivan) = 354 + 2 (lba_achats_demat_pdf, lba_achats_demat_pdf_attacher) = 356.
-        self.assertEqual(len(tools), 356)
+        # 347 (baseline réelle mesurée 2026-11-26) + 7 tools factures dématérialisées fournisseur (lba_achats_demat_*, demande Ivan) = 354 + 2 (lba_achats_demat_pdf, _pdf_attacher) + 1 (lba_achats_reception_doublons) = 357.
+        self.assertEqual(len(tools), 357)
         names = {t["name"] for t in tools}
         self.assertIn("lba_client_fiche", names)
         self.assertIn("lba_rep_codes", names)

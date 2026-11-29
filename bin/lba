@@ -1860,7 +1860,14 @@ TOOLS = [
             "numero_piece": {"type": "string", "description": "numéro de BL (numBL PrismaSoft)"},
             "code_article": {"type": "string"},
             "quantite": {"type": "number", "description": "optionnel — désambiguïse si plusieurs lignes même article/BL"},
+            "id_reception": {"type": "integer", "description": "optionnel — cible UNE réception précise quand plusieurs réceptions partagent le même numéro de BL (voir lba_achats_reception_doublons)"},
         }},
+    },
+    {
+        "name": "lba_achats_reception_doublons",
+        "description": ("Lecture pure — toutes les réceptions fournisseur portant ce numéro de BL, leurs lignes (facturées ou non) et les mouvements de stock de chaque ligne : repère un doublon d'import et dit laquelle neutraliser "
+                         "(jamais une réception dont des lignes sont facturées). GET /api/bacchus/achats/reception/doublons."),
+        "inputSchema": {"type": "object", "required": ["numero_piece"], "properties": {"numero_piece": {"type": "string", "description": "numéro de BL (numBL PrismaSoft)"}}},
     },
     {
         "name": "lba_achats_reception_ligne_suppression_creer",
@@ -1876,6 +1883,7 @@ TOOLS = [
                 "numero_piece": {"type": "string"},
                 "code_article": {"type": "string"},
                 "quantite": {"type": "number", "description": "optionnel — désambiguïse si plusieurs lignes même article/BL"},
+                "id_reception": {"type": "integer", "description": "optionnel — cible UNE réception précise quand plusieurs partagent le même numéro de BL"},
                 "confirm": {"type": "boolean"},
                 "agent_id": {"type": "string", "description": "défaut UBIK_AGENT_ID/RELAY_AGENT_ID"},
             }},
@@ -6956,12 +6964,14 @@ def _exec(tool: str, args: dict, agent_id: str | None = None):
     if tool == "lba_achats_reception_ligne_suppression_simuler":
         return _post("/api/bacchus/achats/reception/ligne-suppression/simuler", {
             "numero_piece": _req(args, "numero_piece"), "code_article": _req(args, "code_article"),
-            "quantite": args.get("quantite")})
+            "quantite": args.get("quantite"), "id_reception": args.get("id_reception")})
+    if tool == "lba_achats_reception_doublons":
+        return _get("/api/bacchus/achats/reception/doublons", {"numero_piece": _req(args, "numero_piece")})
     if tool == "lba_achats_reception_ligne_suppression_creer":
         agent_id = _resolve_agent_id(args.get("agent_id"))
         return _post("/api/bacchus/achats/reception/ligne-suppression/creer", {
             "numero_piece": _req(args, "numero_piece"), "code_article": _req(args, "code_article"),
-            "quantite": args.get("quantite"),
+            "quantite": args.get("quantite"), "id_reception": args.get("id_reception"),
             "confirm": bool(_req(args, "confirm")), "agent_id": agent_id})
     if tool == "lba_achats_reception_ligne_modifier_simuler":
         return _post("/api/bacchus/achats/reception/ligne-modifier/simuler", {
