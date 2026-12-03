@@ -2589,6 +2589,7 @@ TOOLS = [
                 "prix_facture_errone": {"type": "number"}, "prix_corrige": {"type": "number"},
                 "sens": {"type": "string", "enum": ["complement", "avoir"]},
                 "type_operation": {"type": "string", "enum": ["correction_erreur", "harmonisation_prix_cible"]},
+                "motif": {"type": "string", "description": "facultatif — le MOTIF de l'avoir / du complément, TEL QUE DONNÉ par l'utilisateur (à lui demander, jamais inventé) ; tracé avec la pièce"},
                 "confirm": {"type": "boolean"},
                 "agent_id": {"type": "string", "description": "défaut UBIK_AGENT_ID/RELAY_AGENT_ID"},
             }},
@@ -2931,10 +2932,13 @@ TOOLS = [
     },
     {
         "name": "lba_commande_dates",
-        "description": ("ÉCRITURE — date de livraison d'une COMMANDE avant préparation, après confirmation explicite de l'utilisateur ; confirm=true REQUIS. Réservé bureau/admin. "
-                         "POST /api/bacchus/pieces-vente/commande/dates."),
-        "inputSchema": {"type": "object", "required": ["id_piece", "date_livraison", "confirm"], "properties": {
-            "id_piece": {"type": "integer"}, "date_livraison": {"type": "string", "description": "AAAA-MM-JJ"}, "confirm": {"type": "boolean"},
+        "description": ("ÉCRITURE — date de livraison d'une COMMANDE avant préparation et/ou date de VALIDITÉ d'un DEVIS, après confirmation explicite de l'utilisateur ; au moins UNE des deux dates ; confirm=true REQUIS. "
+                         "Réservé bureau/admin. POST /api/bacchus/pieces-vente/commande/dates."),
+        "inputSchema": {"type": "object", "required": ["id_piece", "confirm"], "properties": {
+            "id_piece": {"type": "integer"},
+            "date_livraison": {"type": "string", "description": "AAAA-MM-JJ (facultatif si date_validite_devis est donnée)"},
+            "date_validite_devis": {"type": "string", "description": "AAAA-MM-JJ — facultatif : jusqu'à quand un DEVIS est valable (pièce à l'état Devis) ; jamais inventée, donnée par l'utilisateur"},
+            "confirm": {"type": "boolean"},
         }},
     },
     # Remise d'une ligne de FACTURE DÉJÀ COMPTABILISÉE, en place (2026-11-03/04) — direction et backoffice seulement. Cf bacchus_remise_ligne_tools.py. À ne pas confondre avec
@@ -7196,7 +7200,7 @@ def _exec(tool: str, args: dict, agent_id: str | None = None):
             "code_article": _req(args, "code_article"), "quantite": _req(args, "quantite"),
             "prix_facture_errone": args.get("prix_facture_errone"),
             "prix_corrige": _req(args, "prix_corrige"), "sens": _req(args, "sens"),
-            "type_operation": _req(args, "type_operation"),
+            "type_operation": _req(args, "type_operation"), "motif": args.get("motif"),
             "confirm": bool(_req(args, "confirm")), "agent_id": agent_id})
     if tool == "lba_avoir_batch_simuler":
         return _post("/api/bacchus/avoirs/batch/simuler", {
@@ -7271,8 +7275,13 @@ def _exec(tool: str, args: dict, agent_id: str | None = None):
         return _post("/api/bacchus/pieces-vente/commande/quantites", {"id_piece": int(_req(args, "id_piece")), "modifications": _req(args, "modifications"),
                      "attendu_total_ttc": float(_req(args, "attendu_total_ttc")), "confirm": bool(_req(args, "confirm"))}, headers)
     if tool == "lba_commande_dates":
-        return _post("/api/bacchus/pieces-vente/commande/dates", {"id_piece": int(_req(args, "id_piece")), "date_livraison": str(_req(args, "date_livraison")),
-                     "confirm": bool(_req(args, "confirm"))}, headers)
+        if not args.get("date_livraison") and not args.get("date_validite_devis"):
+            raise SystemExit("lba_commande_dates : donner au moins date_livraison ou date_validite_devis")
+        corps = {"id_piece": int(_req(args, "id_piece")), "confirm": bool(_req(args, "confirm"))}
+        for cle in ("date_livraison", "date_validite_devis"):
+            if args.get(cle):
+                corps[cle] = str(args[cle])
+        return _post("/api/bacchus/pieces-vente/commande/dates", corps, headers)
     if tool in ("lba_remise_ligne_simuler", "lba_remise_ligne_appliquer"):
         corps = {"agent_id": _resolve_agent_id(args.get("agent_id")), "id_piece": int(_req(args, "id_piece")), "id_ligne": int(_req(args, "id_ligne")),
                  "code_client": str(_req(args, "code_client")), "remise_pct": float(_req(args, "remise_pct"))}
