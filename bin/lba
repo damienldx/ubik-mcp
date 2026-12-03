@@ -4288,8 +4288,8 @@ TOOLS = [
                          "bureau -> tout rep, commercial -> soi-même uniquement sinon 403) — "
                          "le CLI ne réimplémente pas ce contrôle."),
         "inputSchema": {"type": "object", "required": ["libelle", "date"], "properties": {
-            "libelle": {"type": "string", "description": "1-255 caractères"},
-            "date": {"type": "string", "description": "ISO 8601 (datetime)"},
+            "libelle": {"type": "string", "description": "OBJET de la visite : TOUJOURS un intitulé de la liste fermée PRISMA, jamais du texte libre ni le nom du client (le client est porté par idSocieteAffectation). Liste (17) : 01_DÉCOUVERTE NOUVEL ÉTABLISSEMENT ; 02_QUALIFICATION ; 03_PRISE DE RENDEZ-VOUS ; 04_AUDIT ; 05_RELANCE AUDIT ; 06_OUVERTURE DE COMPTE ; 07_PRISE DE COMMANDE ; 08_FORMATION À L'APP ; 09_NÉGOCIATION RÉFÉRENCEMENT ; 10_TOURNÉE OPÉ COMMERCIALE FOURNISSEUR ; 11_ENCAISSEMENT ; 12_GESTION DE LITIGE ; 13_DÉPANNAGE MARCHANDISE ; 14_VISITE DE CLIENT INACTIF ; 15_DÉGUSTATION CAFÉ ; 16_DÉPANNAGE MATÉRIEL ; 17_VISITE CLIENTS MOINS DE 10 ARTICLES. Le numéro seul (« 07 ») ou un fragment unique (« prise de commande ») est ramené à l'intitulé exact ; un objet inconnu est refusé (400) avec la liste complète : la montrer en entier à l'utilisateur, sans la tronquer."},
+            "date": {"type": "string", "description": "ISO 8601 (datetime) AVEC L'HEURE de début (ex. 2026-12-04T14:00:00) ; sans heure (date seule ou minuit) la création est refusée : demande l'heure à l'utilisateur"},
             "idUtilisateur": {"type": "integer", "description": "override rep cible PRISMA (optionnel — RBAC backend, admin/bureau seuls peuvent cibler un autre rep)"},
             "type": {"type": "string", "description": "défaut 'Rendez-vous'"},
             "sens": {"type": "string", "description": "défaut 'SORTANT'"},
@@ -4297,8 +4297,8 @@ TOOLS = [
             "idContact": {"type": "integer"},
             "idSocieteAffectation": {"type": "integer", "description": "CRM_Societe.id = champ crmSocieteId de lba_recherche_client — PAS son champ id (tiers.id) ; le backend rejette (400) un id inconnu de CRM_Societe"},
             "idRequete": {"type": "integer"},
-            "datedebut": {"type": "string", "description": "ISO 8601 (optionnel)"},
-            "datefin": {"type": "string", "description": "ISO 8601 (optionnel)"},
+            "datedebut": {"type": "string", "description": "ISO 8601 (optionnel) ; absent : début = l'heure de `date`"},
+            "datefin": {"type": "string", "description": "ISO 8601 (optionnel) ; absent : fin = début + 60 min"},
             "observations": {"type": "string", "description": "optionnel — TEXTE DE MON ENTRÉE (le serveur ajoute lui-même « Prénom · date heure » en en-tête : ne JAMAIS écrire d'en-tête, de prénom ni de date dans le texte)"}}},
     },
     {
