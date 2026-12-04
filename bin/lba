@@ -37,6 +37,12 @@ Usage:
     lba --list                          # liste les tools (nom + description)
     lba <tool> --schema                 # imprime le schéma JSON d'un tool
     lba <tool> --args '...' --agent-id 22fcf4a5-agent-1   # override identité seat (tools Graph/Todo)
+    lba <tool> --args '...' --as assistante@lba-boissons.fr   # SEAT PARTAGÉ : agir pour l'AUTRE titulaire du seat (boîte mail, Mes documents…)
+
+SEAT PARTAGÉ (2026-12-04) : un seat peut avoir plusieurs titulaires (22fcf4a5-agent-1 = direction@ ET assistante@).
+Identité d'un appel : --as <email> explicite > env LBA_AS_EMAIL > INTERLOCUTEUR DU TOUR (fichier
+$HOME/.bacchus_interlocuteur, posé par le chat Bacchus à chaque tour) > titulaire PRINCIPAL du seat. Le backend refuse
+(403) tout e-mail qui n'est pas l'un des titulaires du seat appelant ; l'identité est couverte par la preuve HMAC.
 
 Env: LBA_PLAN_BASE (défaut http://127.0.0.1:8504), LBA_CLI_SESSION_SECRET_PATH
 (défaut /home/damienldx/.lba-desktop/cli-session.secret — même chemin ABSOLU
@@ -313,7 +319,35 @@ def _resolve_agent_id(explicit: str | None) -> str:
     return agent_id
 
 
-def _mint_cli_session_jwt(agent_id: str) -> str:
+_INTERLOCUTEUR_FILE = ".bacchus_interlocuteur"
+# Au-delà, le fichier est périmé et IGNORÉ (revue Leonard P2-3) : le chat l'efface à chaque fin de tour, ceci n'est que la
+# ceinture (tour interrompu, process tué). Plus long que le délai max d'un tour du chat (BACCHUS_CHAT_TURN_TIMEOUT, 180 s).
+_INTERLOCUTEUR_MAX_AGE_SEC = 300
+_AS_EMAIL: str | None = None  # posé par --as (main) ; prioritaire sur l'env et sur le fichier
+
+
+def _resolve_as_email(agent_id: str | None = None) -> str | None:
+    """Identité demandée pour cet appel (seat partagé) : --as > env LBA_AS_EMAIL > interlocuteur du tour
+    ($HOME/.bacchus_interlocuteur, écrit par le chat Bacchus) > None (= titulaire principal côté backend).
+    Jamais devinée : sans l'un des trois, on n'envoie rien et le comportement historique est inchangé."""
+    explicit = _AS_EMAIL or os.environ.get("LBA_AS_EMAIL")
+    if explicit and explicit.strip():
+        return explicit.strip().lower()
+    try:
+        with open(os.path.join(os.environ.get("HOME") or os.path.expanduser("~"), _INTERLOCUTEUR_FILE)) as f:
+            data = json.load(f)
+        # Le fichier appartient à UN seat et à UN tour : pas pour un autre seat (--agent-id d'un autre seat : revue P3-2),
+        # pas s'il est périmé (P2-3), pas s'il est neutre (email null = « aucun interlocuteur », écrit quand l'effacement a échoué).
+        if agent_id and data.get("agent_id") and data["agent_id"] != agent_id:
+            return None
+        if time.time() - float(data.get("ts") or 0) > _INTERLOCUTEUR_MAX_AGE_SEC:
+            return None
+        return (data.get("email") or "").strip().lower() or None
+    except (OSError, ValueError, AttributeError, TypeError):
+        return None
+
+
+def _mint_cli_session_jwt(agent_id: str, as_email: str | None = None) -> str:
     """Ticket-exchange (mission #3, décision arb_050496c8b4 option B) : mint
     localement une preuve HMAC courte (secret dédié, JAMAIS LBA_JWT_SECRET —
     même algorithme que pty_server.py::mint_ticket, agent_id:expiry), puis
@@ -334,9 +368,15 @@ def _mint_cli_session_jwt(agent_id: str) -> str:
         raise LbaCliError(f"secret CLI-session vide ({_CLI_SESSION_SECRET_PATH})")
 
     expiry = int(time.time()) + _CLI_SESSION_TICKET_TTL_SEC
-    proof = hmac.new(secret, f"{agent_id}:{expiry}".encode(), sha256).hexdigest()
+    # Format historique `agent_id:expiry` sans identité demandée ; avec une identité (seat partagé) elle est
+    # COUVERTE par la signature (`agent_id:expiry:email`) — cf bacchus_cli_session._proof_message.
+    signed = f"{agent_id}:{expiry}:{as_email}" if as_email else f"{agent_id}:{expiry}"
+    proof = hmac.new(secret, signed.encode(), sha256).hexdigest()
 
-    body = json.dumps({"agent_id": agent_id, "expiry": expiry, "proof": proof}).encode()
+    payload = {"agent_id": agent_id, "expiry": expiry, "proof": proof}
+    if as_email:
+        payload["as_email"] = as_email
+    body = json.dumps(payload).encode()
     req = urllib.request.Request(
         f"{BASE}/api/bacchus/cli/session", data=body, method="POST",
         headers={"Content-Type": "application/json"},
@@ -367,14 +407,16 @@ _JWT_CACHE_TTL_SEC = 90
 _DEFAULT_HEADERS: dict = {}
 
 
-def _jwt_cache_path(agent_id: str) -> str:
+def _jwt_cache_path(agent_id: str, as_email: str | None = None) -> str:
     d = f"/tmp/lba-cli-jwt-{os.getuid()}"
     os.makedirs(d, mode=0o700, exist_ok=True)
-    return os.path.join(d, "".join(c if c.isalnum() or c in "-_" else "_" for c in agent_id))
+    cle = agent_id if not as_email else f"{agent_id}__as__{as_email}"  # un JWT par IDENTITÉ : jamais celui d'André servi à Patricia
+    return os.path.join(d, "".join(c if c.isalnum() or c in "-_" else "_" for c in cle))
 
 
 def _cached_session_jwt(agent_id: str) -> str:
-    path = _jwt_cache_path(agent_id)
+    as_email = _resolve_as_email(agent_id)
+    path = _jwt_cache_path(agent_id, as_email)
     try:
         with open(path) as f:
             cached = json.load(f)
@@ -382,7 +424,7 @@ def _cached_session_jwt(agent_id: str) -> str:
             return cached["jwt"]
     except (OSError, ValueError, KeyError):
         pass
-    jwt_token = _mint_cli_session_jwt(agent_id)
+    jwt_token = _mint_cli_session_jwt(agent_id, as_email) if as_email else _mint_cli_session_jwt(agent_id)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
         json.dump({"jwt": jwt_token, "exp": time.time() + _JWT_CACHE_TTL_SEC}, f)
@@ -7703,7 +7745,12 @@ def main():
     p.add_argument("--schema", action="store_true", help="imprime le schéma JSON du tool donné")
     p.add_argument("--agent-id", help="override l'identité du seat appelant (tools Graph/Todo uniquement — "
                                        "défaut UBIK_AGENT_ID/RELAY_AGENT_ID)")
+    p.add_argument("--as", dest="as_email", help="seat PARTAGÉ : agir pour cet autre titulaire du seat (ex. assistante@lba-boissons.fr) — "
+                                                  "boîte mail, Mes documents, tâches ; refusé (403) hors titulaires du seat. "
+                                                  "Défaut : l'interlocuteur du tour (chat Bacchus), sinon le titulaire principal")
     a = p.parse_args()
+    global _AS_EMAIL
+    _AS_EMAIL = a.as_email
 
     if a.list or not a.tool:
         try:
