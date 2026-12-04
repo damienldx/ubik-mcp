@@ -320,10 +320,13 @@ def _resolve_agent_id(explicit: str | None) -> str:
 
 
 _INTERLOCUTEUR_FILE = ".bacchus_interlocuteur"
+# Au-delà, le fichier est périmé et IGNORÉ (revue Leonard P2-3) : le chat l'efface à chaque fin de tour, ceci n'est que la
+# ceinture (tour interrompu, process tué). Plus long que le délai max d'un tour du chat (BACCHUS_CHAT_TURN_TIMEOUT, 180 s).
+_INTERLOCUTEUR_MAX_AGE_SEC = 300
 _AS_EMAIL: str | None = None  # posé par --as (main) ; prioritaire sur l'env et sur le fichier
 
 
-def _resolve_as_email() -> str | None:
+def _resolve_as_email(agent_id: str | None = None) -> str | None:
     """Identité demandée pour cet appel (seat partagé) : --as > env LBA_AS_EMAIL > interlocuteur du tour
     ($HOME/.bacchus_interlocuteur, écrit par le chat Bacchus) > None (= titulaire principal côté backend).
     Jamais devinée : sans l'un des trois, on n'envoie rien et le comportement historique est inchangé."""
@@ -332,9 +335,15 @@ def _resolve_as_email() -> str | None:
         return explicit.strip().lower()
     try:
         with open(os.path.join(os.environ.get("HOME") or os.path.expanduser("~"), _INTERLOCUTEUR_FILE)) as f:
-            email = (json.load(f).get("email") or "").strip().lower()
-        return email or None
-    except (OSError, ValueError, AttributeError):
+            data = json.load(f)
+        # Le fichier appartient à UN seat et à UN tour : pas pour un autre seat (--agent-id d'un autre seat : revue P3-2),
+        # pas s'il est périmé (P2-3), pas s'il est neutre (email null = « aucun interlocuteur », écrit quand l'effacement a échoué).
+        if agent_id and data.get("agent_id") and data["agent_id"] != agent_id:
+            return None
+        if time.time() - float(data.get("ts") or 0) > _INTERLOCUTEUR_MAX_AGE_SEC:
+            return None
+        return (data.get("email") or "").strip().lower() or None
+    except (OSError, ValueError, AttributeError, TypeError):
         return None
 
 
@@ -406,7 +415,7 @@ def _jwt_cache_path(agent_id: str, as_email: str | None = None) -> str:
 
 
 def _cached_session_jwt(agent_id: str) -> str:
-    as_email = _resolve_as_email()
+    as_email = _resolve_as_email(agent_id)
     path = _jwt_cache_path(agent_id, as_email)
     try:
         with open(path) as f:

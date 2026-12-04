@@ -45,8 +45,8 @@ def lba(tmp_path, monkeypatch):
     return mod
 
 
-def _poser_interlocuteur(tmp_path, email):
-    (tmp_path / ".bacchus_interlocuteur").write_text(json.dumps({"email": email, "ts": time.time()}))
+def _poser_interlocuteur(tmp_path, email, *, agent_id=SEAT, age_s=0):
+    (tmp_path / ".bacchus_interlocuteur").write_text(json.dumps({"email": email, "agent_id": agent_id, "ts": time.time() - age_s}))
 
 
 # ── priorité de l'identité ──────────────────────────────────────────────────────────────────────────────
@@ -57,7 +57,7 @@ def test_sans_rien_pas_d_identite_demandee(lba):
 
 def test_l_interlocuteur_du_tour_est_lu_dans_le_home_du_seat(lba, tmp_path):
     _poser_interlocuteur(tmp_path, "Assistante@LBA-boissons.fr")
-    assert lba._resolve_as_email() == ASSISTANTE
+    assert lba._resolve_as_email(SEAT) == ASSISTANTE
 
 
 def test_l_env_prime_sur_le_fichier_et_l_option_prime_sur_l_env(lba, tmp_path, monkeypatch):
@@ -137,3 +137,37 @@ def test_le_cache_ne_sert_jamais_le_jwt_d_une_autre_identite(lba, tmp_path, echa
 def test_chemins_de_cache_distincts_par_identite(lba):
     chemins = {lba._jwt_cache_path(SEAT), lba._jwt_cache_path(SEAT, ASSISTANTE), lba._jwt_cache_path(SEAT, DIRECTION)}
     assert len(chemins) == 3
+
+
+# ── Revue Leonard (t_2dd57a7a61) : fichier périmé (P2-3), neutre, ou d'un autre seat (P3-2) ─────────────────
+
+def test_un_fichier_perime_est_ignore_p2_3(lba, tmp_path):
+    _poser_interlocuteur(tmp_path, ASSISTANTE, age_s=lba._INTERLOCUTEUR_MAX_AGE_SEC - 5)
+    assert lba._resolve_as_email(SEAT) == ASSISTANTE  # encore dans la fenêtre d'un tour
+    _poser_interlocuteur(tmp_path, ASSISTANTE, age_s=lba._INTERLOCUTEUR_MAX_AGE_SEC + 5)
+    assert lba._resolve_as_email(SEAT) is None  # trop vieux : titulaire principal, jamais « le dernier interlocuteur »
+    _poser_interlocuteur(tmp_path, ASSISTANTE, age_s=30 * 24 * 3600)
+    assert lba._resolve_as_email(SEAT) is None
+
+
+def test_un_fichier_sans_ts_est_ignore(lba, tmp_path):
+    (tmp_path / ".bacchus_interlocuteur").write_text(json.dumps({"email": ASSISTANTE, "agent_id": SEAT}))
+    assert lba._resolve_as_email(SEAT) is None
+
+
+def test_un_fichier_neutre_ne_donne_aucune_identite_p2_2b(lba, tmp_path):
+    (tmp_path / ".bacchus_interlocuteur").write_text(json.dumps({"email": None, "agent_id": SEAT, "ts": time.time()}))
+    assert lba._resolve_as_email(SEAT) is None
+
+
+def test_le_fichier_d_un_seat_n_est_pas_envoye_pour_un_autre_seat_p3_2(lba, tmp_path):
+    _poser_interlocuteur(tmp_path, ASSISTANTE, agent_id=SEAT)
+    assert lba._resolve_as_email("22fcf4a5-agent-10") is None  # --agent-id d'un autre seat : pas d'identité empruntée
+    assert lba._resolve_as_email("e05fb8e3-agent-1") is None
+    assert lba._resolve_as_email(SEAT) == ASSISTANTE
+
+
+def test_l_option_explicite_reste_prioritaire_meme_sur_un_autre_seat(lba, tmp_path):
+    _poser_interlocuteur(tmp_path, ASSISTANTE, agent_id=SEAT)
+    lba._AS_EMAIL = DIRECTION
+    assert lba._resolve_as_email("22fcf4a5-agent-10") == DIRECTION  # voulu : le backend arbitre (403 hors titulaires)
